@@ -60,7 +60,7 @@ nextval_str = str(nextval)
 print(f"Updated nextval contains: {nextval_str}")
 
 if not nextval:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 # Check the get_epoch command:
 
@@ -71,7 +71,7 @@ print(f".get_epoch returns: {row}")
 print("*"*100)
 
 if not row:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 # Check the to_timestamp functionality:
 
@@ -82,7 +82,7 @@ print(f"to_timestamp from .get_epoch returns: {timestamp}")
 print("*"*100)
 
 if not timestamp:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 # Check the .get_count functionality:
 
@@ -93,7 +93,7 @@ print(f".get_count returns: {count}")
 print("*"*100)
 
 if not count:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 # Check the .get_node functionality:
 
@@ -104,7 +104,7 @@ print(f".get_node returns: {node}")
 print("*"*100)
 
 if not node:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 # Check the snowflake.nextval and then (in the same call, since the trip to util_test.py is considered a separate session)
 # the value of snowflake.currval:
@@ -119,7 +119,7 @@ print(f"nextval_currval contains: {nextval_str}")
 print("*"*100)
 
 if not nextval_currval:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 # Check the pg_sequences view for the presence of snowflake/spock sequences:
 
@@ -128,11 +128,11 @@ print(f"pg_sequences contains: {sequence}")
 print("*"*100)
 
 if not sequence:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 if "snowflake" in sequence and "foo3_employeeid_seq" in sequence:
 
-    util_test.EXIT_PASS
+    util_test.EXIT_PASS()
 else:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
    
