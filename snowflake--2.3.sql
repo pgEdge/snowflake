@@ -65,66 +65,94 @@ DECLARE
 	v_attidx		integer;
 	v_cmd			text;
 	v_num_altered	integer := 0;
+	v_queue			text[];
+	v_seen			text[] := '{}';
+	v_cur			text;
+	v_relid			oid;
+	v_attnum		smallint;
 BEGIN
 	-- ----
-	-- Get the attribute definition
+	-- Walk the foreign keys iteratively rather than by recursive calls,
+	-- keeping the columns already dealt with in v_seen.  Mutually
+	-- referencing keys -- legal when the constraints are deferrable --
+	-- otherwise send the traversal round the same pair of columns forever
+	-- and it dies with "stack depth limit exceeded", having already altered
+	-- part of the schema.  A column is identified by its relation and
+	-- attribute number, packed into one text key so the visited set is a
+	-- plain array membership test.
 	-- ----
-	SELECT * INTO v_attr
-	FROM pg_namespace N
-	JOIN pg_class C
-		ON N.oid = C.relnamespace
-	JOIN pg_attribute A
-		ON C.oid = A.attrelid
-	WHERE A.attrelid = p_rel
-		AND A.attnum = p_attnum;
+	v_queue := ARRAY[p_rel::oid || ':' || p_attnum];
 
-	IF NOT FOUND THEN
-		RAISE EXCEPTION 'Attribute % of reation % not found', p_attnum, p_rel;
-	END IF;
+	WHILE COALESCE(array_length(v_queue, 1), 0) > 0 LOOP
+		v_cur := v_queue[1];
+		v_queue := v_queue[2:];
 
-	-- ----
-	-- If the attribute type is not bigint, we change it
-	-- ----
-	IF v_attr.atttypid <> 'int8'::regtype THEN
-		v_cmd = 'ALTER TABLE ' ||
-			quote_ident(v_attr.nspname) || '.' ||
-			quote_ident(v_attr.relname) ||
-			' ALTER COLUMN ' ||
-			quote_ident(v_attr.attname) ||
-			' SET DATA TYPE int8';
-		RAISE NOTICE 'EXECUTE %', v_cmd;
-		EXECUTE v_cmd;
-
-		v_num_altered = v_num_altered + 1;
-	END IF;
-
-	-- ----
-	-- Convert foreign keys referencing this column as well
-	-- ----
-	FOR v_fk IN
-		SELECT * FROM pg_constraint F
-			JOIN pg_class C
-				ON C.oid = F.conrelid
-			JOIN pg_namespace N
-				ON N.oid = C.relnamespace
-			WHERE F.contype = 'f'
-			AND F.confrelid = v_attr.attrelid
-	LOOP
-		-- ----
-		-- Lookup the attribute index in the possibly compount FK
-		-- ----
-		v_attidx = array_position(v_fk.confkey, v_attr.attnum);
-		IF v_attidx IS NULL THEN
+		IF v_cur = ANY (v_seen) THEN
 			CONTINUE;
+		END IF;
+		v_seen := v_seen || v_cur;
+
+		v_relid = split_part(v_cur, ':', 1)::oid;
+		v_attnum = split_part(v_cur, ':', 2)::smallint;
+
+		-- ----
+		-- Get the attribute definition
+		-- ----
+		SELECT * INTO v_attr
+		FROM pg_namespace N
+		JOIN pg_class C
+			ON N.oid = C.relnamespace
+		JOIN pg_attribute A
+			ON C.oid = A.attrelid
+		WHERE A.attrelid = v_relid
+			AND A.attnum = v_attnum;
+
+		IF NOT FOUND THEN
+			RAISE EXCEPTION 'Attribute % of relation % not found',
+				v_attnum, v_relid::regclass;
 		END IF;
 
 		-- ----
-		-- Recurse for the referencing column
+		-- If the attribute type is not bigint, we change it
 		-- ----
-		v_num_altered = v_num_altered +
-			snowflake.convert_column_to_int8(v_fk.conrelid,
-										 v_fk.conkey[v_attidx]);
+		IF v_attr.atttypid <> 'int8'::regtype THEN
+			v_cmd = 'ALTER TABLE ' ||
+				quote_ident(v_attr.nspname) || '.' ||
+				quote_ident(v_attr.relname) ||
+				' ALTER COLUMN ' ||
+				quote_ident(v_attr.attname) ||
+				' SET DATA TYPE int8';
+			RAISE NOTICE 'EXECUTE %', v_cmd;
+			EXECUTE v_cmd;
+
+			v_num_altered = v_num_altered + 1;
+		END IF;
+
+		-- ----
+		-- Queue the columns that reference this one through foreign keys
+		-- ----
+		FOR v_fk IN
+			SELECT * FROM pg_constraint F
+				JOIN pg_class C
+					ON C.oid = F.conrelid
+				JOIN pg_namespace N
+					ON N.oid = C.relnamespace
+				WHERE F.contype = 'f'
+				AND F.confrelid = v_attr.attrelid
+		LOOP
+			-- ----
+			-- Lookup the attribute index in the possibly compount FK
+			-- ----
+			v_attidx = array_position(v_fk.confkey, v_attr.attnum);
+			IF v_attidx IS NULL THEN
+				CONTINUE;
+			END IF;
+
+			v_queue := v_queue ||
+				(v_fk.conrelid::oid || ':' || v_fk.conkey[v_attidx]);
+		END LOOP;
 	END LOOP;
+
 	RETURN v_num_altered;
 END;
 $$ LANGUAGE plpgsql;
