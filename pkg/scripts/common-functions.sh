@@ -261,7 +261,9 @@ setup_dnf_build_env(){
 
   echo "📦 Enabling additional repositories..."
   dnf install -y epel-release
-  if [ "$RHEL" = "8" ]; then
+  # RHEL is set by build-rpm.sh, which detect_os_type() sources before this
+  # runs.  Fall back rather than let set -u abort if that ever changes.
+  if [ "${RHEL:-$(rpm --eval %rhel)}" = "8" ]; then
     dnf config-manager --set-enabled powertools
   else
     dnf config-manager --set-enabled crb
@@ -449,8 +451,6 @@ sign_rpms() {
   KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5}' | head -n 1)
   if [ -z "$KEY_ID" ]; then
     echo "Error: No private key found after import."
-    rm -f "$PRIVATE_KEY_FILE"
-    rm -rf "$GNUPGHOME"
     return 1
   fi
 
@@ -487,8 +487,6 @@ sign_rpms() {
   done
   echo "=======================Signing Completes=================="
 
-  # Clean up
-  rm -f "$PRIVATE_KEY_FILE"
   return $rc
 }
 
@@ -544,8 +542,6 @@ validate_signatures() {
     fi
   done
   echo "=======================Validation completes======================"
-  # Clean up
-  rm -f "$PUBLIC_KEY_FILE"
 
   return $all_valid
 }
