@@ -39,12 +39,20 @@ RUN=( "$PSQL" -X -q -v ON_ERROR_STOP=1 "${CONN[@]}" )
 
 SRC=snowflake_dump_src
 DST=snowflake_dump_dst
-DUMP="$(mktemp "/tmp/snowflake_dump.XXXXXX.sql")"
+# GNU mktemp requires the template to END in at least three X's and rejects
+# "...XXXXXX.sql" with "too few X's in template", so the script died here on
+# every Linux runner.  BSD mktemp takes the same template literally and makes
+# a file of that exact name, which is why it appeared to work on a Mac.
+#
+# Keep the X's last and add the suffix ourselves.  mktemp has already created
+# the unsuffixed file, so both names are removed on the way out.
+DUMP_STEM="$(mktemp "${TMPDIR:-/tmp}/snowflake_dump.XXXXXX")"
+DUMP="${DUMP_STEM}.sql"
 
 cleanup() {
     "$DROPDB" "${CONN[@]}" --if-exists "$SRC" >/dev/null 2>&1 || true
     "$DROPDB" "${CONN[@]}" --if-exists "$DST" >/dev/null 2>&1 || true
-    rm -f "$DUMP"
+    rm -f "$DUMP" "$DUMP_STEM"
 }
 trap cleanup EXIT
 
