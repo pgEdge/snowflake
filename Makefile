@@ -23,7 +23,7 @@ DATA = snowflake--1.0.sql \
 	   snowflake--2.6.0--2.6.1.sql
 PGFILEDESC = "snowflake - snowflake style IDs for PostgreSQL"
 
-REGRESS = conversion maxvalue repair
+REGRESS = conversion maxvalue repair increment
 
 ifdef USE_PGXS
 PG_CONFIG = pg_config

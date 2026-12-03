@@ -115,6 +115,13 @@ typedef struct Snowflake
 #define SNOWFLAKE_MSEC_SHIFT		22
 #define SNOWFLAKE_MSEC_MASK			0x000001FFFFFFFFFF	/* 41 bits */
 
+/*
+ * Number of values the counter field can hold in one millisecond.  A caller
+ * that uses INCREMENT to reserve a block treats the value it receives as
+ * owning [v, v + increment - 1], so a block has to fit entirely below this.
+ */
+#define SNOWFLAKE_COUNT_LIMIT		(SNOWFLAKE_COUNT_MASK + 1)	/* 4096 */
+
 #define int64ToSnowflake(_i, _sf) { \
 	(_sf)->sf_node = ((_i) >> SNOWFLAKE_NODE_SHIFT) & SNOWFLAKE_NODE_MASK; \
 	(_sf)->sf_count = ((_i) >> SNOWFLAKE_COUNT_SHIFT) & SNOWFLAKE_COUNT_MASK; \
@@ -549,6 +556,43 @@ compute_next_flake(Oid relid, SeqTable elm, Form_pg_sequence_data seq, int64 now
 	Snowflake	flake;
 	HeapTuple	pgstuple;
 	Form_pg_sequence	pgsform;
+	int64		next_count;
+
+	/*
+	 * Refresh our copy of the sequence's INCREMENT.  This has to happen
+	 * before the clock test below, not only on the roll-over path: a value
+	 * handed out just after the clock ticks reserves just as many counter
+	 * slots as one that did not, so both paths need to know how wide the
+	 * reservation is.
+	 */
+	pgstuple = SearchSysCache1(SEQRELID, ObjectIdGetDatum(relid));
+	if (HeapTupleIsValid(pgstuple))
+	{
+		pgsform = (Form_pg_sequence) GETSTRUCT(pgstuple);
+		elm->increment = pgsform->seqincrement;
+		ReleaseSysCache(pgstuple);
+	}
+
+	/*
+	 * A snowflake has room for SNOWFLAKE_COUNT_LIMIT values per millisecond,
+	 * so a wider increment can never be given a conforming block, and a
+	 * descending sequence has no meaning here at all -- it used to wrap the
+	 * unsigned counter on every call.  Refuse both rather than hand back ids
+	 * that run into the node field.
+	 */
+	if (elm->increment <= 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("snowflake sequences require a positive INCREMENT"),
+				 errdetail("Sequence \"%s\" has INCREMENT " INT64_FORMAT ".",
+						   get_rel_name(relid), elm->increment)));
+	if (elm->increment > SNOWFLAKE_COUNT_LIMIT)
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("INCREMENT for a snowflake sequence must not exceed %d",
+						SNOWFLAKE_COUNT_LIMIT),
+				 errdetail("Sequence \"%s\" has INCREMENT " INT64_FORMAT ".",
+						   get_rel_name(relid), elm->increment)));
 
 	/* Check if the clock has advanced since last nextflake() call */
 	int64ToSnowflake(seq->last_value, &flake);
@@ -567,26 +611,21 @@ compute_next_flake(Oid relid, SeqTable elm, Form_pg_sequence_data seq, int64 now
 		 *
 		 * There is special handing for when ids are assigned in ranges
 		 * like for Hibernate. INCREMENT as part of the sequence definition
-		 * can be used. If the count portion of snowflake exceeds the
-		 * count mask + 1 (4096), it will cause the count to be set to 0
-		 * and the time ms portion is incremented.
+		 * can be used, and the caller owns the whole range starting at the
+		 * value we return.  The test therefore has to be that the entire
+		 * range still fits in the counter field: checking only its first
+		 * value let a block starting near the top of the field run past it
+		 * and into the node bits, stamping the id with another node's
+		 * number.
 		 */
-
-		pgstuple = SearchSysCache1(SEQRELID, ObjectIdGetDatum(relid));
-		if (HeapTupleIsValid(pgstuple))
-		{
-			pgsform = (Form_pg_sequence) GETSTRUCT(pgstuple);
-			elm->increment = pgsform->seqincrement;
-			ReleaseSysCache(pgstuple);
-		}
-		flake.sf_count += elm->increment;
-
-		/* Mask uses least signicant bits, so this is safe */
-		if (flake.sf_count > SNOWFLAKE_COUNT_MASK)
+		next_count = (int64) flake.sf_count + elm->increment;
+		if (next_count + elm->increment > SNOWFLAKE_COUNT_LIMIT)
 		{
 			flake.sf_count = 0;
 			flake.sf_msec++;
 		}
+		else
+			flake.sf_count = (uint32) next_count;
 	}
 
 	flake.sf_node = snowflake_node_id;

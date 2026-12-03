@@ -144,12 +144,14 @@ SELECT snowflake.get_count(snowflake.nextval('t6_x_seq'));
 -- should return 1 (the ms difference)
 SELECT ABS(snowflake.nextval('t6_x_seq') - snowflake.nextval('t6_x_seq')) >> 22;
 
--- Test unreasonable value- still should get 0s
+-- An increment wider than the counter field cannot be honoured: the caller
+-- would own a range running well past the field and into the node bits, so
+-- it is refused instead of silently handed back as a base of 0.
 ALTER SEQUENCE t6_x_seq INCREMENT 9999;
-SELECT snowflake.get_count(snowflake.nextval('t6_x_seq'))
-UNION ALL
-SELECT snowflake.get_count(snowflake.nextval('t6_x_seq'))
-UNION ALL
+SELECT snowflake.get_count(snowflake.nextval('t6_x_seq'));
+
+-- Back within the field, the sequence works again.
+ALTER SEQUENCE t6_x_seq INCREMENT 4096;
 SELECT snowflake.get_count(snowflake.nextval('t6_x_seq'));
 
 -- should return 1 (the ms difference)
