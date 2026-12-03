@@ -24,6 +24,41 @@ acctg=# SELECT * FROM snowflake.currval('orders_id_seq'::regclass);
 (1 row)
 ```
 
+**`snowflake.discard()`**
+Drops this session's cached sequence state, leaving `snowflake.currval()`
+undefined again until the next `snowflake.nextval()` call. The sequences
+themselves are untouched.
+
+PostgreSQL provides no hook into `DISCARD`, so `DISCARD SEQUENCES` and
+`DISCARD ALL` clear the server's own sequence state but **not** Snowflake's:
+`snowflake.currval()` stays readable across them. That matters behind a
+connection pooler, where `DISCARD ALL` is the usual reset query -- without an
+explicit call the next client on a reused backend can read the previous
+client's last generated id.
+
+If you run Snowflake behind a pooler, add it to the reset query. For pgBouncer:
+
+```ini
+server_reset_query = DISCARD ALL; SELECT snowflake.discard()
+```
+
+```sql
+acctg=# SELECT snowflake.nextval('orders_id_seq');
+      nextval       
+--------------------
+ 136169504773242881
+(1 row)
+
+acctg=# SELECT snowflake.discard();
+ discard 
+---------
+ 
+(1 row)
+
+acctg=# SELECT snowflake.currval('orders_id_seq');
+ERROR:  currval of sequence "orders_id_seq" is not yet defined in this session
+```
+
 **`snowflake.get_epoch(snowflake int8)`** Returns the timestamp part of a Snowflake as `EPOCH` (seconds since 2023-01-01) as a `NUMERIC` value with precision of three digits. For example, the timestamp of the following sequence value is `1704996539.845` seconds past Jan. 1, 2023:
 
 ```sql

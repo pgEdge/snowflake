@@ -290,6 +290,34 @@ snowflake_currval(PG_FUNCTION_ARGS)
 }
 
 /*
+ * snowflake_discard()
+ *
+ * Drop this backend's cached sequence state, the way DISCARD SEQUENCES does
+ * for the server's own sequences.  PostgreSQL offers no hook into DISCARD, so
+ * a session that must not carry snowflake.currval() across a reset -- a
+ * pooled connection above all -- has to call this explicitly.
+ */
+PG_FUNCTION_INFO_V1(snowflake_discard);
+
+Datum
+snowflake_discard(PG_FUNCTION_ARGS)
+{
+	/*
+	 * Destroy the table outright rather than clearing each entry, which is
+	 * what the server's ResetSequenceCaches() does.  init_sequence() builds
+	 * it again on the next call, and the relation locks the entries recorded
+	 * stay owned by the top transaction's resource owner either way.
+	 */
+	if (seqhashtab != NULL)
+	{
+		hash_destroy(seqhashtab);
+		seqhashtab = NULL;
+	}
+
+	PG_RETURN_VOID();
+}
+
+/*
  * snowflake_get_epoch()
  *
  */

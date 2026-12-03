@@ -1,0 +1,54 @@
+/*
+ * discard.sql - snowflake.discard() clears this backend's cached sequence
+ * state.
+ *
+ * PostgreSQL offers no hook into DISCARD, so DISCARD SEQUENCES and DISCARD
+ * ALL leave snowflake.currval() readable.  That matters most behind a
+ * connection pooler, where DISCARD ALL is the usual reset query and the next
+ * client would otherwise be able to read the previous client's last id.
+ */
+\set VERBOSITY terse
+SET snowflake.node = 1;
+CREATE EXTENSION snowflake;
+CREATE SEQUENCE s_discard;
+-- currval() is undefined until nextval() has been called in this session.
+SELECT snowflake.currval('s_discard');
+ERROR:  currval of sequence "s_discard" is not yet defined in this session
+SELECT snowflake.nextval('s_discard') IS NOT NULL AS nextval_returned;
+ nextval_returned 
+------------------
+ t
+(1 row)
+
+SELECT snowflake.currval('s_discard') IS NOT NULL AS currval_defined;
+ currval_defined 
+-----------------
+ t
+(1 row)
+
+-- DISCARD does not reach us: currval() survives it.
+DISCARD SEQUENCES;
+SELECT snowflake.currval('s_discard') IS NOT NULL AS currval_survives_discard;
+ currval_survives_discard 
+--------------------------
+ t
+(1 row)
+
+-- snowflake.discard() does clear it.
+SELECT snowflake.discard();
+ discard 
+---------
+ 
+(1 row)
+
+SELECT snowflake.currval('s_discard');
+ERROR:  currval of sequence "s_discard" is not yet defined in this session
+-- The sequence itself is untouched, and still advances.
+SELECT snowflake.nextval('s_discard') IS NOT NULL AS still_works;
+ still_works 
+-------------
+ t
+(1 row)
+
+DROP SEQUENCE s_discard;
+DROP EXTENSION snowflake;

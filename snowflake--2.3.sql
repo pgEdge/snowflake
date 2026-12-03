@@ -21,6 +21,12 @@ AS 'MODULE_PATHNAME', 'snowflake_currval'
 LANGUAGE C;
 GRANT EXECUTE ON FUNCTION snowflake.currval(regclass) TO public;
 
+CREATE FUNCTION snowflake.discard()
+RETURNS pg_catalog.void
+AS 'MODULE_PATHNAME', 'snowflake_discard'
+LANGUAGE C;
+GRANT EXECUTE ON FUNCTION snowflake.discard() TO public;
+
 CREATE FUNCTION snowflake.get_epoch(pg_catalog.int8)
 RETURNS pg_catalog.numeric
 AS 'MODULE_PATHNAME', 'snowflake_get_epoch'
