@@ -90,4 +90,7 @@ Java Hibernate code.
 
 **INCREMENT and Caching**
 
-Within the same millisecond, snowflake will allow a maximum of 4096 values. Hibernate may be configured to try to fetch a sequence value, cache and assign a range by using an `INCREMENT` value for the sequence. Snowflake sequences honor the increment value, but you should not use a value greater than 4096. If you would like to change the increment value, use `ALTER SEQUENCE <seq_name> INCREMENT <increment_value> NO MAXVALUE`.
+Within the same millisecond, snowflake will allow a maximum of 4096 values. Hibernate may be configured to try to fetch a sequence value, cache and assign a range by using an `INCREMENT` value for the sequence. Snowflake sequences honor the increment value, but it must not be greater than
+4096: a wider range cannot fit in the counter field, and `snowflake.nextval()`
+rejects it with an error rather than return ids that spill into the node part of
+the snowflake. A descending sequence is rejected for the same reason. If you would like to change the increment value, use `ALTER SEQUENCE <seq_name> INCREMENT <increment_value> NO MAXVALUE`.
