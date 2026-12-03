@@ -3,7 +3,9 @@
 You can query the following Snowflake functions at the psql command line to return useful information about tables that use Snowflake sequences.
 
 **`snowflake.nextval([sequence regclass])`** 
-Generates the next Snowflake in the specified sequence. If no sequence is specified, the internal, database-wide sequence `snowflake.id_seq` is used. For example, the following query returns the next number in the `orders_id_seq` sequence:
+Generates the next Snowflake in the specified sequence. If no sequence is specified, the internal, database-wide sequence `snowflake.id_seq` is used.
+
+The value is unique within that sequence across every node, but **not** across sequences: the counter lives in each sequence's own `last_value`, so two different sequences advanced on the same node in the same millisecond return the same id. Do not mix values from two sequences in one column or key space, and note that omitting the argument draws from `snowflake.id_seq` rather than from the sequence used elsewhere in the same table. For example, the following query returns the next number in the `orders_id_seq` sequence:
 
 ```sql
 acctg=# SELECT * FROM snowflake.nextval('orders_id_seq'::regclass);

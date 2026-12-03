@@ -42,4 +42,37 @@ This GUC has an invalid default value (on purpose); if not set, the Snowflake ex
 
 If you intend to use Snowflake in a multi-node, distributed, or replicated setup, it is important to set the GUC to a unique value for each Postgres instance. There is no protection in place to prevent assigning multiple Postgres instances in a multi-master cluster the same node number.
 
+## What Snowflake guarantees
+
+A Snowflake id is unique **within a single sequence**, across every node that
+draws from it. It is not unique across sequences.
+
+The counter part of an id lives in the sequence's own `last_value`, so each
+sequence counts independently. Two different sequences advanced on the same
+node in the same millisecond return the same id:
+
+```sql
+SET snowflake.node = 1;
+CREATE SEQUENCE a1;
+CREATE SEQUENCE b1;
+
+SELECT snowflake.nextval('a1') AS a,
+       snowflake.nextval('b1') AS b,
+       snowflake.nextval('a1') = snowflake.nextval('b1') AS collide;
+
+         a          |         b          | collide
+--------------------+--------------------+---------
+ 519119381167345664 | 519119381167345664 | t
+```
+
+That is by design: a sequence is its own id space, and a converted `bigserial`
+column only ever draws from one. But it means a Snowflake id is not a
+cross-table correlation key, and values from two sequences must not be mixed in
+one column or key space.
+
+In particular, `snowflake.nextval()` defaults to the extension's own
+`snowflake.id_seq` when called with no argument. If some call sites pass a
+sequence and others take the default, the two spaces overlap. Pick one per
+column and be explicit.
+
 
