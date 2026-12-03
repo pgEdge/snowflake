@@ -56,8 +56,8 @@ for n in range(1,num_nodes):
 
 if "Converting sequence public.acctg_employeeid_seq to snowflake sequence" in row3:
 
-    util_test.EXIT_PASS
+    util_test.EXIT_PASS()
 else:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 

@@ -43,3 +43,7 @@ lib*.pc
 /Release/
 /tmp_install/
 /portlock/
+
+# Python bytecode from the test harness
+__pycache__/
+*.py[cod]
