@@ -127,15 +127,23 @@ increment to `last_value`, so after enough calls the counter runs out of its
 belonging to a different node.
 
 `convert_sequence_to_snowflake()` rewrites the column `DEFAULT`, so an
-ordinary `INSERT` through a converted default is unaffected. The exposure is
-code that reaches `pg_catalog.nextval()` by some other route.
+ordinary `INSERT` through a converted default does not call
+`pg_catalog.nextval()` itself. The exposure is code that reaches it by some
+other route. Such code also hurts the converted default: `snowflake.nextval()`
+starts from the `last_value` the core call left behind, so inside the same
+millisecond it can hand out a counter value that was already used, and the
+`INSERT` fails on a unique constraint or repeats an id.
 
 **Column defaults.** This finds defaults that still call core `nextval()`,
 including ones that call both it and `snowflake.nextval()`. Conversion rewrites
 only a default that is exactly `nextval(...)`, so a compound expression such as
-`CASE WHEN ... THEN snowflake.nextval('a') ELSE nextval('b') END` is left alone
-and keeps calling core `nextval()` on every insert. Those have to be rewritten
-by hand:
+`CASE WHEN ... THEN snowflake.nextval('a') ELSE nextval('b') END` is not
+rewritten. What happens then depends on the sequence. If the column owns it, as
+a `serial` or `bigserial` column does, the conversion stops with an error and
+converts nothing, so rewrite the default first. If no column owns it, the
+sequence is converted, the default is left alone and it keeps calling core
+`nextval()` on every insert. Either way the default has to be rewritten by
+hand:
 
 ```sql
 SELECT n.nspname, c.relname, a.attname,
@@ -159,9 +167,15 @@ loaded, it will show callers that have actually run:
 ```sql
 SELECT query, calls
 FROM pg_stat_statements
-WHERE replace(query, 'snowflake.nextval(', '') LIKE '%nextval(%'
+WHERE regexp_replace(query, 'snowflake\.nextval\s*\(', '', 'gi')
+          ~* 'nextval\s*\('
 ORDER BY calls DESC;
 ```
+
+This is a text match, so it is a hint and not a full list. With the default
+`pg_stat_statements.track = top` a call made inside a function or procedure is
+not recorded; set it to `all` to see those. A role without `pg_read_all_stats`
+sees only the text of its own statements.
 
 **Spotting a sequence that has already drifted.** Compare the node recorded in
 the sequence's current value against the node the server is configured as:
@@ -172,8 +186,12 @@ SELECT snowflake.get_node(last_value) AS node_in_sequence,
 FROM my_seq;
 ```
 
-If the two differ, `pg_catalog.nextval()` has advanced the sequence past the
-counter field and the ids it produced may collide with another node's.
+If the two differ, the sequence holds a value that this node did not produce,
+and ids taken from it may collide with another node's. The usual cause is
+`pg_catalog.nextval()` advancing the sequence past the counter field. A
+`setval()`, for example from restoring a dump taken on another node, shows the
+same way, so treat a mismatch as a reason to look and not as proof of the
+cause.
 
 A match does not prove the sequence never drifted. The node field is ten bits
 wide, so direct calls that advance the value through all 1024 node numbers

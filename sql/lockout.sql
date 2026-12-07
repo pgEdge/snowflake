@@ -76,5 +76,33 @@ ORDER BY c.relname;
 
 DROP TABLE d_core, d_snow, d_mixed;
 DROP SEQUENCE other_seq;
+
+-- A compound default on a column that owns its sequence is refused, and
+-- the sequence is not converted.
+CREATE TABLE d_owned (id bigserial, f bool);
+ALTER TABLE d_owned ALTER COLUMN id SET DEFAULT
+    CASE WHEN true THEN nextval('d_owned_id_seq') ELSE 0 END;
+DO $$
+BEGIN
+    PERFORM snowflake.convert_sequence_to_snowflake('d_owned_id_seq'::regclass);
+    RAISE WARNING 'conversion went through';
+EXCEPTION WHEN raise_exception THEN
+    RAISE WARNING 'conversion refused';
+END;
+$$;
+SELECT last_value FROM d_owned_id_seq;
+DROP TABLE d_owned;
+
+-- The pattern the guide uses on pg_stat_statements must match core
+-- nextval() in any case and with a space before the bracket, and must not
+-- match a statement that only calls snowflake.nextval().
+SELECT q,
+       regexp_replace(q, 'snowflake\.nextval\s*\(', '', 'gi')
+           ~* 'nextval\s*\(' AS is_core_caller
+FROM (VALUES (1, 'SELECT nextval(''s'')'),
+             (2, 'SELECT NEXTVAL (''s'')'),
+             (3, 'SELECT snowflake.nextval(''s'')'),
+             (4, 'SELECT Snowflake.NextVal (''s''), nextval(''t'')')) AS v(n, q)
+ORDER BY n;
 DROP TABLE ord CASCADE;
 DROP EXTENSION snowflake;
