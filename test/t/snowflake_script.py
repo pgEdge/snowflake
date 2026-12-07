@@ -52,7 +52,7 @@ print("*"*100)
 
 if "Converting sequence public.foo2_employeeid_seq to snowflake sequence" in sequence.stdout:
 
-    util_test.EXIT_PASS
+    util_test.EXIT_PASS()
 else:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
    

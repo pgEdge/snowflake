@@ -54,10 +54,10 @@ for n in range(1,num_nodes):
 
 # Confirm that the sequence type of the column has been converted to a snowflake.nextval() sequence:
 
-if "Converting sequence public.acctg_employeeid_seq to snowflake sequence" in row3:
+if "Converting sequence public.acctg_employeeid_seq to snowflake sequence" in res.stdout:
 
-    util_test.EXIT_PASS
+    util_test.EXIT_PASS()
 else:
-    util_test.EXIT_FAIL
+    util_test.EXIT_FAIL()
 
 
