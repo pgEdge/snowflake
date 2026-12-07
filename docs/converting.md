@@ -140,9 +140,11 @@ only a default that is exactly `nextval(...)`, so a compound expression such as
 `CASE WHEN ... THEN snowflake.nextval('a') ELSE nextval('b') END` is not
 rewritten. What happens then depends on the sequence. If the column owns it, as
 a `serial` or `bigserial` column does, the conversion stops with an error and
-converts nothing, so rewrite the default first. If no column owns it, the
-sequence is converted, the default is left alone and it keeps calling core
-`nextval()` on every insert. Either way the default has to be rewritten by
+converts nothing. Set the default back to the plain `nextval('my_seq')`,
+convert, and then put the compound default in place again with
+`snowflake.nextval()` in it. If no column owns the sequence, it is converted,
+the default is left alone and it still calls core `nextval()` whenever the
+expression takes that branch. Either way the default has to be rewritten by
 hand:
 
 ```sql
@@ -186,8 +188,8 @@ SELECT snowflake.get_node(last_value) AS node_in_sequence,
 FROM my_seq;
 ```
 
-If the two differ, the sequence holds a value that this node did not produce,
-and ids taken from it may collide with another node's. The usual cause is
+If the two differ, the value in the sequence carries another node's number,
+whichever node wrote it, and ids taken from it may collide with that node's. The usual cause is
 `pg_catalog.nextval()` advancing the sequence past the counter field. A
 `setval()`, for example from restoring a dump taken on another node, shows the
 same way, so treat a mismatch as a reason to look and not as proof of the
