@@ -66,7 +66,8 @@ for path in sorted(glob.glob(os.path.join(HERE, "*.py"))):
 if failures:
     for failure in failures:
         print(failure)
-    util_test.EXIT_FAIL()
+    # Not EXIT_FAIL(): a broken helper must not be able to hide its own failure.
+    sys.exit(1)
 else:
     print("every call site calls its helper")
     util_test.EXIT_PASS()
