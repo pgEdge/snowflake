@@ -4,6 +4,10 @@
 # Snowflake is a PostgreSQL extension: one build per PG major.
 # pgedge-detect-build-matrix reads this to fan the matrix out over pg_versions.
 PER_PG_VERSION=true
+# SLES majors to build (pgedge-detect-build-matrix reads this).
+export SLES_VERSIONS="15"
+# SLES build needs Package Hub (llvm17, clang17): self-hosted sles-<major>-<arch> runner.
+export SLES_NEEDS_SUSE_REPOS=true
 
 export PG_VERSION="${PG_VERSION:-17}"
 export PG_MAJOR_VERSION="$(echo "$PG_VERSION" | cut -d. -f1)"

@@ -166,12 +166,15 @@ install_repo_client_cert() {
   fi
 
   local dest
-  if command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+  # zypper first: SUSE has neither dnf nor yum.
+  if command -v zypper >/dev/null 2>&1; then
+    dest=/etc/pki/pgedge
+  elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
     dest=/etc/pki/pgedge
   elif command -v apt-get >/dev/null 2>&1; then
     dest=/etc/pgedge
   else
-    echo "Error: neither dnf/yum nor apt-get found; cannot place the client" >&2
+    echo "Error: none of zypper, dnf/yum or apt-get found; cannot place the client" >&2
     echo "       certificate for this platform." >&2
     _cleanup_staged_client_cert "$staged" "$crt_src" "$key_src"
     return 1
@@ -305,6 +308,130 @@ setup_apt_build_env(){
   install_syft
 }
 
+# ---------------------------------------------------------------------------
+# SUSE (SLES): build-rpm.sh with OS_FAMILY=suse, branching on is_suse_platform.
+# ---------------------------------------------------------------------------
+
+is_suse_platform(){
+  [ "${OS_FAMILY:-}" = "suse" ]
+}
+
+# SUSE has no rpmdev-setuptree and no %dist: use ~/rpmbuild and .sles<major>.
+setup_suse_rpmbuild_tree(){
+  local version_id major
+  version_id=$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")
+  major="${version_id%%.*}"
+  if [ -z "$major" ]; then
+    echo "Error: cannot read VERSION_ID from /etc/os-release." >&2
+    return 1
+  fi
+
+  mkdir -p ~/rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+  cat > ~/.rpmmacros <<EOF
+%_topdir %{getenv:HOME}/rpmbuild
+%dist .sles${major}
+EOF
+  echo "RPM build tree at ~/rpmbuild, dist tag .sles${major}"
+}
+
+# `dnf builddep` for zypper: zypper_builddep <spec> [--define args...]
+zypper_builddep(){
+  local spec="$1"; shift
+  local -a deps=()
+  local line reqs
+  # Captured first so an rpmspec failure is not lost.
+  reqs=$(rpmspec -q --buildrequires "$@" "$spec") || {
+    echo "Error: rpmspec could not read BuildRequires from $spec." >&2
+    return 1
+  }
+  while IFS= read -r line; do
+    [ -n "$line" ] && deps+=("$(printf '%s' "$line" | sed -E 's/ *([<>=]+) */\1/g')")
+  done <<< "$reqs"
+
+  if [ "${#deps[@]}" -eq 0 ]; then
+    echo "No BuildRequires to install."
+    return 0
+  fi
+  echo "Installing ${#deps[@]} BuildRequires: ${deps[*]}"
+  zypper -n --gpg-auto-import-keys install -y "${deps[@]}"
+}
+
+# As configure_pgedge_dnf_repo: point pgedge.repo at the tier, enable all but srpm.
+configure_pgedge_zypper_repo(){
+  local REPO_TYPE="${1:-daily}"       # "daily" or "staging"
+  local repo=/etc/zypp/repos.d/pgedge.repo
+
+  # From downloads.pgedge.com (not gated); import the signing key first.
+  local key rc=0
+  key=$(mktemp) || return 1
+  curl -fsSL https://downloads.pgedge.com/keys/dnf/pgedge-rsa.pub -o "$key" \
+    && sudo rpm --import "$key" || rc=1
+  rm -f "$key"
+  if [ "$rc" -ne 0 ]; then
+    echo "Error: could not import the pgEdge signing key." >&2
+    return 1
+  fi
+  sudo zypper -n install -y https://downloads.pgedge.com/slesrpm/pgedge-release-latest.noarch.rpm \
+    || return 1
+
+  # Anchored on the host so the gpgkey path is left alone.
+  local repo_tmp
+  repo_tmp=$(mktemp) || return 1
+  sed "s|zypper.pgedge.com/release/|zypper.pgedge.com/$REPO_TYPE/|g" "$repo" \
+    | awk '
+        /^\[/ { section = $0 }
+        { if (section !~ /srpm/ && $0 ~ /^enabled=0$/) print "enabled=1"; else print }
+      ' > "$repo_tmp" \
+    && sudo install -m 0644 "$repo_tmp" "$repo" || rc=1
+  rm -f "$repo_tmp"
+  if [ "$rc" -ne 0 ]; then
+    echo "Error: could not enable the pgEdge repositories." >&2
+    return 1
+  fi
+
+  # Unlike dnf, zypper fails on an enabled repo with no metadata: keep only
+  # the repos that serve it.
+  local -a enabled=()
+  local name url
+  for name in pgedge pgedge-noarch; do
+    url=$(awk -v s="[$name]" '$0 == s { f = 1; next } /^\[/ { f = 0 }
+                              f && sub(/^baseurl=/, "") { sub(/\?.*/, ""); print; exit }' "$repo")
+    if [ -n "$url" ] &&
+       curl -fsS -o /dev/null --cert /etc/pki/pgedge/client.crt --key /etc/pki/pgedge/client.key \
+         "${url%/}/repodata/repomd.xml" 2>/dev/null; then
+      enabled+=("$name")
+    else
+      echo "Warning: ${url:-$name} has no repository metadata (or is unreachable); disabling $name." >&2
+      sudo zypper -n modifyrepo --disable "$name" >/dev/null || return 1
+    fi
+  done
+
+  if [ "${#enabled[@]}" -gt 0 ]; then
+    sudo zypper -n refresh "${enabled[@]}" || return 1
+  fi
+  echo "Repo configured at $repo (enabled: ${enabled[*]:-none})"
+}
+
+setup_zypper_build_env(){
+
+  echo "Installing required packages..."
+  zypper -n --gpg-auto-import-keys refresh
+  zypper -n --gpg-auto-import-keys install -y \
+    rpm-build systemd-rpm-macros gcc gcc-c++ make tar gzip bzip2 wget curl \
+    git gpg2 sudo openssl file which
+
+  echo "Installing the repo client certificate..."
+  install_repo_client_cert || return 1
+
+  echo "Configuring pgEdge repository..."
+  configure_pgedge_zypper_repo "$REPO_TYPE" || return 1
+
+  echo "Setting up RPM build environment..."
+  setup_suse_rpmbuild_tree || return 1
+
+  install_syft
+}
+
 rename_ddeb_packages(){
   # Rename any *.ddeb (debug-symbol packages) to *.deb. Uses find -print0 so it
   # is safe under `set -euo pipefail` when there are NO .ddeb files (no grep
@@ -358,7 +485,12 @@ configure_pgedge_apt_repo(){
 }
 
 detect_os_type(){
-  if command -v dnf &>/dev/null || command -v yum &>/dev/null; then
+  # zypper first: SUSE has neither dnf nor yum.
+  if command -v zypper &>/dev/null; then
+    echo "Detected SUSE (zypper) system"
+    export OS_FAMILY=suse
+    source "${COMPONENT_DIR}/build-rpm.sh"
+  elif command -v dnf &>/dev/null || command -v yum &>/dev/null; then
     echo "Detected RPM-based system"
     source "${COMPONENT_DIR}/build-rpm.sh"
   elif command -v apt-get &>/dev/null; then

@@ -4,7 +4,11 @@ set -euo pipefail
 RHEL="$(rpm --eval %rhel)"
 
 prepare() {
-  setup_dnf_build_env
+  if is_suse_platform; then
+    setup_zypper_build_env
+  else
+    setup_dnf_build_env
+  fi
   echo "Copying packaging files..."
   cp "${COMPONENT_DIR}/rpm/snowflake.spec" ~/rpmbuild/SPECS/
 
@@ -17,11 +21,16 @@ prepare() {
   #import_gpg_keys
 
   echo "🔧 Installing RPM build dependencies..."
-  dnf builddep -y \
-    --define "snowflake_version ${SNOWFLAKE_VERSION}" \
-    --define "snowflake_buildnum ${SNOWFLAKE_BUILDNUM}" \
-    --define "pgmajorversion ${PG_MAJOR_VERSION}" \
-    ~/rpmbuild/SPECS/snowflake.spec
+  local defs=(
+    --define "snowflake_version ${SNOWFLAKE_VERSION}"
+    --define "snowflake_buildnum ${SNOWFLAKE_BUILDNUM}"
+    --define "pgmajorversion ${PG_MAJOR_VERSION}"
+  )
+  if is_suse_platform; then
+    zypper_builddep ~/rpmbuild/SPECS/snowflake.spec "${defs[@]}"
+  else
+    dnf builddep -y "${defs[@]}" ~/rpmbuild/SPECS/snowflake.spec
+  fi
 }
 
 build() {
