@@ -24,6 +24,6 @@ A Snowflake sequence is made up of a timestamp, a counter, and a unique node ide
 
 ## Requirements
 
-Snowflake works with PostgreSQL 15 to 19. pgEdge builds Snowflake packages
-for PostgreSQL 16 to 19; to use Snowflake with PostgreSQL 15, build the
-extension from source.
+Snowflake works with PostgreSQL versions 15 to 19. pgEdge builds Snowflake
+packages for PostgreSQL versions 16 to 19; to use Snowflake with PostgreSQL 15,
+build the extension from source.
