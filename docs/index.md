@@ -21,3 +21,9 @@ Snowflake sequences let you:
 Snowflake sequences also alleviate concerns that network lag could disrupt sequences in distributed transactions.
 
 A Snowflake sequence is made up of a timestamp, a counter, and a unique node identifier; these components are sized to ensure over 18 trillion unique sequence numbers. The extension supports versatile commands and [functions](./snowflake_functions.md) that simplify [creating a new Snowflake sequence](./creating.md) or [converting an existing sequence](./converting.md).
+
+## Requirements
+
+Snowflake works with PostgreSQL 15 to 19. pgEdge builds Snowflake packages
+for PostgreSQL 16 to 19; to use Snowflake with PostgreSQL 15, build the
+extension from source.

@@ -16,6 +16,10 @@
 
 #include "postgres.h"
 
+#if PG_VERSION_NUM < 150000
+#error "Snowflake requires PostgreSQL 15 or later"
+#endif
+
 #include <time.h>
 
 #include "access/bufmask.h"

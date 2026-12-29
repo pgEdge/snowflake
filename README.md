@@ -2,6 +2,7 @@
 
 ## Table of Contents
 - [Snowflake Overview](docs/index.md)
+- [Requirements](README.md#requirements)
 - [Building the Snowflake Extension](README.md#installation)
 - [Basic Configuration and Usage](README.md#configuring-snowflake)
 - [Creating a Snowflake Sequence](docs/creating.md)
@@ -10,6 +11,13 @@
 - [Reviewing Snowflake Meta-Data](docs/review_seq.md)
 
 Snowflake is a Postgres extension that provides an `int8` and `sequence` based unique ID solution to optionally replace the Postgres built-in `bigserial` data type.
+
+## Requirements
+
+Snowflake works with PostgreSQL 15 to 19. pgEdge builds Snowflake packages
+for PostgreSQL 16 to 19; to use Snowflake with PostgreSQL 15, build the
+extension from source. The build stops with an error on PostgreSQL 14 and
+earlier.
 
 ## Installation
 
